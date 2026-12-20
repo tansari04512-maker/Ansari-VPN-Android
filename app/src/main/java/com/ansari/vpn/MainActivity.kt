@@ -87,11 +87,12 @@ class MainActivity : ComponentActivity() {
                             val text = contentResolver.openInputStream(uri)?.use { input ->
                                 BufferedReader(InputStreamReader(input)).readText()
                             } ?: error("Unable to read selected file")
-                            // Validate before retaining the profile in memory.
-                            Config.parse(BufferedReader(StringReader(text)))
-                            profileText = text
+                            // Use Google Public DNS inside the VPN interface.
+                            val normalizedProfile = withGoogleDns(text)
+                            Config.parse(BufferedReader(StringReader(normalizedProfile)))
+                            profileText = normalizedProfile
                             profileName = uri.lastPathSegment?.substringAfterLast('/') ?: "WireGuard profile"
-                            status = "Profile imported. Ready to connect."
+                            status = "Profile imported. Google DNS configured."
                         } catch (e: Exception) {
                             profileText = ""
                             profileName = "No profile selected"
@@ -169,4 +170,28 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         // The tunnel is intentionally not stopped here; Android manages the VPN service lifecycle.
     }
+}
+
+
+private fun withGoogleDns(profile: String): String {
+    val lines = profile.lines().toMutableList()
+    val interfaceStart = lines.indexOfFirst { it.trim().equals("[Interface]", ignoreCase = true) }
+    require(interfaceStart >= 0) { "WireGuard profile is missing [Interface]" }
+
+    val interfaceEnd = (interfaceStart + 1 until lines.size).firstOrNull { index ->
+        val line = lines[index].trim()
+        line.startsWith("[") && line.endsWith("]")
+    } ?: lines.size
+
+    val dnsPattern = Regex("^\\s*DNS\\s*=", RegexOption.IGNORE_CASE)
+    val dnsIndex = (interfaceStart + 1 until interfaceEnd).firstOrNull { index ->
+        dnsPattern.containsMatchIn(lines[index])
+    }
+
+    if (dnsIndex != null) {
+        lines[dnsIndex] = "DNS = 8.8.8.8, 8.8.4.4"
+    } else {
+        lines.add(interfaceEnd, "DNS = 8.8.8.8, 8.8.4.4")
+    }
+    return lines.joinToString("\n")
 }
