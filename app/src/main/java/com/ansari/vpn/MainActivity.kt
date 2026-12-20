@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
                 var profileName by remember { mutableStateOf("No profile selected") }
                 var status by remember { mutableStateOf("Not connected") }
                 var busy by remember { mutableStateOf(false) }
+                var demoMode by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
 
                 fun connectNow() {
@@ -111,6 +112,10 @@ class MainActivity : ComponentActivity() {
                         Text("WireGuard private connection")
                         Spacer(Modifier.height(28.dp))
                         Text("Connection status: $status")
+                        if (demoMode) {
+                            Spacer(Modifier.height(8.dp))
+                            Text("DEMO MODE — no VPN tunnel is active; internet traffic is not protected.")
+                        }
                         Spacer(Modifier.height(8.dp))
                         Text("Profile: $profileName")
                         Spacer(Modifier.height(16.dp))
@@ -147,7 +152,7 @@ class MainActivity : ComponentActivity() {
                                 else connectNow()
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = profileText.isNotBlank() && !busy && status != "Connected"
+                            enabled = profileText.isNotBlank() && !busy && status != "Connected" && !demoMode
                         ) {
                             Text(if (busy) "Please wait..." else "Connect")
                         }
@@ -173,8 +178,21 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text("Disconnect")
                         }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                demoMode = !demoMode
+                                status = if (demoMode) "Demo mode active — no VPN connection" else "Not connected"
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy
+                        ) {
+                            Text(if (demoMode) "Exit Demo Mode" else "Enable Demo Mode")
+                        }
                         Spacer(Modifier.height(16.dp))
-                        Text("A working connection requires a valid WireGuard profile and a reachable VPN server.")
+                        Text("Demo mode is only a UI test. It does not create a tunnel, change your IP, or protect internet traffic.")
+                        Spacer(Modifier.height(8.dp))
+                        Text("A real connection requires a valid WireGuard profile and a reachable VPN server.")
                     }
                 }
             }
