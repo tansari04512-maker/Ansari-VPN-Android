@@ -2,6 +2,7 @@ package com.ansari.vpn
 
 import android.content.Intent
 import android.net.VpnService
+import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -124,6 +125,21 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(12.dp))
                         Text("DNS: Google Public DNS (dns.google)")
                         Text("Resolver: 8.8.8.8 and 8.8.4.4")
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    startActivity(Intent(Settings.ACTION_PRIVATE_DNS_SETTINGS))
+                                } catch (e: Exception) {
+                                    status = "Open Android Settings and search for Private DNS"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy
+                        ) {
+                            Text("Open Android Private DNS Settings")
+                        }
+                        Text("Set Private DNS provider hostname to: dns.google")
                         Spacer(Modifier.height(24.dp))
                         Button(
                             onClick = {
