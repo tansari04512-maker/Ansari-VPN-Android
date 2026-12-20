@@ -1,8 +1,12 @@
 package com.ansari.vpn
 
+import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -12,20 +16,90 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.wireguard.android.backend.GoBackend
+import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.Config
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.StringReader
 
 class MainActivity : ComponentActivity() {
+    private var backend: GoBackend? = null
+    private val tunnel = object : Tunnel {
+        override fun getName(): String = "AnsariVPN"
+        override fun onStateChange(newState: Tunnel.State) = Unit
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
-                var serverConfig by remember { mutableStateOf("") }
+                var profileText by remember { mutableStateOf("") }
+                var profileName by remember { mutableStateOf("No profile selected") }
                 var status by remember { mutableStateOf("Not connected") }
+                var busy by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
+
+                fun connectNow() {
+                    if (profileText.isBlank()) {
+                        status = "Import a WireGuard .conf file first"
+                        return
+                    }
+                    busy = true
+                    status = "Connecting..."
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val parsed = Config.parse(BufferedReader(StringReader(profileText)))
+                                val wireGuard = backend ?: GoBackend(applicationContext).also { backend = it }
+                                wireGuard.setState(tunnel, Tunnel.State.UP, parsed)
+                            }
+                            status = "Connected"
+                        } catch (e: Exception) {
+                            status = "Connection failed: ${e.message ?: "check profile and server"}"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+
+                val vpnPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) { result ->
+                    if (result.resultCode == RESULT_OK) connectNow()
+                    else status = "VPN permission was not granted"
+                }
+
+                val profilePicker = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        try {
+                            val text = contentResolver.openInputStream(uri)?.use { input ->
+                                BufferedReader(InputStreamReader(input)).readText()
+                            } ?: error("Unable to read selected file")
+                            // Validate before retaining the profile in memory.
+                            Config.parse(BufferedReader(StringReader(text)))
+                            profileText = text
+                            profileName = uri.lastPathSegment?.substringAfterLast('/') ?: "WireGuard profile"
+                            status = "Profile imported. Ready to connect."
+                        } catch (e: Exception) {
+                            profileText = ""
+                            profileName = "No profile selected"
+                            status = "Invalid profile: ${e.message ?: "check the .conf file"}"
+                        }
+                    }
+                }
+
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -33,43 +107,66 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("ANSARI VPN", style = MaterialTheme.typography.headlineLarge)
                         Spacer(Modifier.height(8.dp))
-                        Text("Private connection client")
+                        Text("WireGuard private connection")
                         Spacer(Modifier.height(28.dp))
                         Text("Connection status: $status")
+                        Spacer(Modifier.height(8.dp))
+                        Text("Profile: $profileName")
                         Spacer(Modifier.height(16.dp))
-                        OutlinedTextField(
-                            value = serverConfig,
-                            onValueChange = { serverConfig = it },
+                        Button(
+                            onClick = { profilePicker.launch(arrayOf("text/plain", "application/octet-stream")) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("VPN server profile") },
-                            placeholder = { Text("Add a valid WireGuard profile") },
-                            minLines = 4
-                        )
+                            enabled = !busy
+                        ) {
+                            Text("Import WireGuard Profile")
+                        }
                         Spacer(Modifier.height(12.dp))
                         Text("DNS: Google Public DNS (dns.google)")
-                        Text("Resolver addresses: 8.8.8.8 and 8.8.4.4")
+                        Text("Resolver: 8.8.8.8 and 8.8.4.4")
                         Spacer(Modifier.height(24.dp))
                         Button(
-                            onClick = { status = "Setup required: add a supported VPN server profile" },
+                            onClick = {
+                                val permissionIntent: Intent? = VpnService.prepare(this@MainActivity)
+                                if (permissionIntent != null) vpnPermissionLauncher.launch(permissionIntent)
+                                else connectNow()
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = serverConfig.isNotBlank()
+                            enabled = profileText.isNotBlank() && !busy && status != "Connected"
                         ) {
-                            Text("Connect")
+                            Text(if (busy) "Please wait..." else "Connect")
                         }
                         Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { status = "Not connected" },
-                            modifier = Modifier.fillMaxWidth()
+                        OutlinedButton(
+                            onClick = {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            backend?.setState(tunnel, Tunnel.State.DOWN, null)
+                                        }
+                                        status = "Not connected"
+                                    } catch (e: Exception) {
+                                        status = "Disconnect failed: ${e.message ?: "unknown error"}"
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy
                         ) {
                             Text("Disconnect")
                         }
                         Spacer(Modifier.height(16.dp))
-                        Text(
-                            "A DNS address alone cannot create a VPN tunnel. A reachable VPN server and a compatible tunnel implementation are required."
-                        )
+                        Text("A working connection requires a valid WireGuard profile and a reachable VPN server.")
                     }
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // The tunnel is intentionally not stopped here; Android manages the VPN service lifecycle.
     }
 }
