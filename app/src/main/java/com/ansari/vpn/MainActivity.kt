@@ -2,7 +2,6 @@ package com.ansari.vpn
 
 import android.content.Intent
 import android.net.VpnService
-import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -129,7 +128,7 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(
                             onClick = {
                                 try {
-                                    startActivity(Intent(Settings.ACTION_PRIVATE_DNS_SETTINGS))
+                                    startActivity(Intent("android.settings.PRIVATE_DNS_SETTINGS"))
                                 } catch (e: Exception) {
                                     status = "Open Android Settings and search for Private DNS"
                                 }
@@ -187,7 +186,6 @@ class MainActivity : ComponentActivity() {
         // The tunnel is intentionally not stopped here; Android manages the VPN service lifecycle.
     }
 }
-
 
 private fun withGoogleDns(profile: String): String {
     val lines = profile.lines().toMutableList()
