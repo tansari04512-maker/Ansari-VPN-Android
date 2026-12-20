@@ -1,4 +1,4 @@
-name: Deploy Ansari VPN website
+name: Validate Ansari VPN website source
 
 on:
   push:
@@ -6,32 +6,23 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/deploy-website.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "website/**"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "github-pages"
-  cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  validate:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-      - name: Upload website
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: website
-      - name: Deploy website
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Check website entry point
+        run: |
+          test -s website/index.html
+          grep -qi '<title>Ansari VPN' website/index.html
+          grep -qi 'name="viewport"' website/index.html
